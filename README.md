@@ -5,7 +5,7 @@
 > 클래스당 16장(160장)의 라벨만으로, 5만 장 전부로 학습한 모델보다 손상 이미지에서 더 정확합니다.
 > CIFAR-10-C 90.66% vs 85.50% (+5.16%p), CIFAR-100-C 72.96% vs 63.51% (+9.45%p).
 
-English summary. With only 16 labeled images per class, we attach a training-free DINOv2 prototype head to CLIP + CDIM test-time adaptation and also adapt DINOv2's LayerNorm during TTA. On CIFAR-10-C (severity 5, 15 corruptions) this beats a model trained on all 50k labels by +5.16%p, works with 7 different TTA methods, and scales to CIFAR-100-C (+9.45%p) without retuning.
+English summary. With only 16 labeled images per class, we attach a training-free DINOv2 prototype head to CLIP + CDIM test-time adaptation and also adapt DINOv2's LayerNorm during TTA. On CIFAR-10-C (severity 5, 15 corruptions) this beats a model trained on all 50k labels by +5.16%p, works with 7 different TTA methods, and scales to CIFAR-100-C (+9.45%p) without retuning. Limitations: we evaluate only on the synthetic corruptions of CIFAR-10-C and CIFAR-100-C with class-balanced batches of 200, and TTA takes about 2.3× as long as CDIM.
 
 ![model](figures/fig6_model_ours.png)
 
@@ -29,11 +29,22 @@ English summary. With only 16 labeled images per class, we attach a training-fre
 - **Test-Time Adaptation (TTA):** 테스트 이미지가 들어오는 동안 라벨 없이 모델 일부를 고칩니다. online, 배치 200장, 배치마다 예측 후 1 step 업데이트, 손상 종류가 바뀌면 처음 상태로 돌아갑니다(episodic).
 - **다중 파운데이션 모델 TTA:** CDIM은 CLIP과 DINOv2를 함께 쓰는 TTA 방법입니다([Kim et al., arXiv 2026](https://arxiv.org/abs/2611.04489)).
 - **이 프로젝트의 질문:** source 라벨이 **클래스당 16장뿐일 때** 다중 파운데이션 모델 TTA는 어떻게 되는가, 그리고 그 적은 라벨을 어디에 써야 하는가.
-- **출발점이 된 관찰:** source 모델 22개를 보면 TTA 후 정확도는 source의 clean 정확도로 거의 정해집니다(R² = 0.88). 같은 16장으로 만든 DINOv2 클래스 프로토타입은 clean 96.05%로, 같은 16장으로 미세조정한 CLIP(94.52%)보다 높았습니다.
+
+## 연구 동기
+
+![motivation](figures/fig9_motivation.png)
+
+*DINOv2 특징 공간의 개념도. 산호색 원은 클래스 프로토타입(라벨 이미지 특징의 평균)입니다. 사진은 실제 CIFAR-10(-C) 이미지지만, 점의 위치는 설명용이며 측정한 값이 아닙니다.*
+
+- **(a) 이미지가 손상되면 특징이 섞입니다.** 깨끗한 이미지의 특징은 클래스별로 모이지만, 손상되면 제자리에서 밀려납니다. 16장으로 만든 DINOv2 프로토타입만으로 분류하면(TTA 없음) 깨끗한 이미지에서는 96.05%지만, 손상 4종(Gaussian, Defocus, Snow, Contrast) 평균은 80.05%입니다.
+- **(b) 기존 TTA는 라벨을 DINOv2에 쓰지 않습니다.** CDIM은 DINOv2 쪽 분류기를 라벨 없이 CLIP과의 교차공분산으로 추정하고, DINOv2는 고정합니다. 라벨이 조금 있어도 CLIP 미세조정에만 쓰면 79.81%에서 81.72%로 오르는 데 그칩니다.
+- **(c) Ours는 적은 라벨로 DINOv2 프로토타입을 만들고, TTA 중 DINOv2도 적응시킵니다.** 프로토타입이 클래스의 기준점이 되고, 적응이 손상된 특징을 그 기준점 쪽으로 당겨 오는 것이 목표입니다.
+
+**왜 프로토타입인가:** source 모델 22개를 보면 TTA 후 정확도는 source의 clean 정확도로 거의 정해집니다(R² = 0.88). 같은 16장으로 만든 DINOv2 클래스 프로토타입은 clean 96.05%로, 같은 16장으로 미세조정한 CLIP(94.52%)보다 높았습니다.
 
 ## 방법
 
-기존 모델은 **16장으로 미세조정한 CLIP + CDIM**입니다. 여기에 두 가지를 더했습니다(그림에서 분홍색).
+기존 모델은 **16장으로 미세조정한 CLIP + CDIM**입니다. 여기에 두 가지를 더했습니다(맨 위 모델 그림의 분홍색 부분).
 
 1. **Few-shot DINO head:** 라벨 이미지의 DINOv2 특징으로 클래스 프로토타입을 만들고, test 특징과의 코사인 유사도를 logit에 더합니다. 학습할 파라미터가 없습니다.
    - 특징: CLS 토큰 ⊕ patch 평균(1536차원), 중심화(프로토타입은 라벨 평균, test는 지금까지 본 test 특징의 누적 평균을 뺌), test 이미지와 좌우반전 이미지의 평균
@@ -229,6 +240,21 @@ Source와 TDA는 gradient를 쓰지 않아 DINO 적응이 없습니다.
 
 ---
 
+## 한계와 향후 연구
+
+| 한계 | 지금 상태 | 향후 연구 |
+|---|---|---|
+| **데이터 범위** | CIFAR-10-C와 CIFAR-100-C의 합성 손상에서만 검증했습니다. 이미지도 32×32를 224×224로 키운 것입니다. | ImageNet-C, 실제 도메인 변화(ImageNet-R, ImageNet-Sketch 등) |
+| **테스트 입력 가정** | 클래스가 고르게 섞인 200장 단위 입력만 썼습니다. 손실과 OLA 예측이 모두 예측을 여러 클래스에 고르게 퍼뜨리므로, 한 클래스가 몰려 들어오면 약해질 수 있습니다(확인하지 않음). | 작은 배치, 클래스 불균형 스트림에서의 안정성 |
+| **계산 비용** | CDIM보다 TTA 시간이 약 2.3배, 메모리가 약 1.9배입니다. | DINOv2 계산 줄이기. 적응한 특징을 CDIM 분기에도 쓰면 원래 DINOv2를 따로 돌릴 필요가 없고, 정확도도 90.64%로 거의 같습니다(Table 4). |
+| **하이퍼파라미터 선택** | λ, head 구성, DINO 적응 방식을 CIFAR-10-C 손상 4종의 정답을 보고 골랐습니다. DINO 적응의 이득은 고를 때 쓰지 않은 11종에서도 같았고, CIFAR-100-C에는 값을 그대로 썼습니다. | 정답 없이 고르는 기준 |
+| **작동 원리** | "DINO를 적응시키면 특징이 프로토타입 쪽으로 돌아온다"는 정확도(Table 2)를 보고 한 해석입니다. 거리를 직접 재지는 않았습니다. | 적응 전후의 특징과 프로토타입 거리 측정 |
+| **라벨이 아주 적을 때** | 클래스당 1장이면 어떤 이미지를 뽑느냐에 따라 크게 흔들립니다(84.76 ±2.43). | 라벨을 붙일 이미지를 고르는 방법 |
+
+**더 발전시킬 방향**
+- **적응 방법:** 라벨을 클래스당 16장에서 5,000장으로 늘려도 90.66%에서 91.51%로 0.85%p만 오릅니다. 반면 같은 16장으로 만든 ours는 깨끗한 이미지에서 97.55%입니다(TTA 없음). 남은 격차는 라벨 수보다 손상 적응의 문제로 보이며, 특히 Glass blur(81.83%)와 Gaussian noise(84.23%)가 낮습니다.
+- **모델 확장:** 지금은 CLIP과 DINOv2 두 모델을 고정된 비율로 합칩니다. 모델을 더 늘리거나, 이미지마다 더 믿을 만한 모델의 비중을 높이는 방법을 생각할 수 있습니다.
+
 ## 코드 구성
 
 ```
@@ -246,6 +272,7 @@ sum_c100.py        CIFAR-100 표와 fig8
 sum_ext.py         추가 실험(severity 3, continual) 표
 sum_readme.py      이 README의 Table 1·2·4 (DATASET=cifar100이면 CIFAR-100)
 fig_model.py       모델 구조도(fig6, 실제 예측 포함)
+fig_motivation.py  연구 동기 그림(fig9, 특징 공간 개념도)
 make_figs.py       analyze.py + fig_model.py
 make_data_figures.py  데이터 그림(fig1~fig5)
 prepare_data.py    데이터·가중치 다운로드
@@ -297,11 +324,9 @@ python analyze.py                            # 표·그림 (GPU 불필요)
 ## 주의
 
 - 모든 비교는 같은 구현·같은 프로토콜 안의 상대 비교입니다.
-- CDIM은 Kim et al.(arXiv 2611.04489, 2026)의 방법입니다. 이 저장소의 CDIM 수치는 모두 직접 돌린 값이고, 논문 값과 맞는지는 아래 "구현 검증"에 있습니다. 우리 기여는 CDIM 위에 더한 Few-shot DINO head와 DINO 적응입니다.
+- CDIM은 Kim et al.(arXiv 2611.04489, 2026)의 방법입니다. 이 저장소의 CDIM 수치는 모두 직접 돌린 값이고, 논문 값과 맞는지는 위 "구현 검증"에 있습니다. 우리 기여는 CDIM 위에 더한 Few-shot DINO head와 DINO 적응입니다.
 - TTA 중 업데이트하는 CLIP LayerNorm: zero-shot CLIP이면 BATCLIP·CDIM은 논문처럼 이미지·텍스트 인코더 모두, 미세조정한 CLIP(분류기 W가 텍스트 인코더를 쓰지 않음)이면 이미지 인코더만입니다.
 - ETA·SAR·TDA는 같은 프로토콜에 맞춘 재구현입니다. ETA는 Fisher 정규화가 없고, SAR은 AdamW를 쓰고, TDA는 positive cache만 씁니다. SAR은 이 설정에서 붕괴 감지로 거의 매 배치 초기화돼 사실상 TTA가 없는 값입니다.
-- 클래스당 1장은 라벨 subset에 따라 크게 흔들립니다(84.76 ±2.43).
-- ours는 TTA 시간이 CDIM의 약 2.3배, 메모리가 약 1.9배입니다.
 
 ## 참고문헌
 
