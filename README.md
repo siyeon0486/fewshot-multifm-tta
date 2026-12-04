@@ -5,7 +5,7 @@
 > 클래스당 16장(160장)의 라벨만으로, 5만 장 전부로 학습한 모델보다 손상 이미지에서 더 정확합니다.
 > CIFAR-10-C 90.66% vs 85.50% (+5.16%p), CIFAR-100-C 72.96% vs 63.51% (+9.45%p).
 
-English summary. With only 16 labeled images per class, we attach a training-free DINOv2 prototype head to CLIP + CDIM test-time adaptation and also adapt DINOv2's LayerNorm during TTA. On CIFAR-10-C (severity 5, 15 corruptions) this beats a model trained on all 50k labels by +5.16%p, works with 7 different TTA methods, and scales to CIFAR-100-C (+9.45%p) without retuning. Limitations: we evaluate only on the synthetic corruptions of CIFAR-10-C and CIFAR-100-C with class-balanced batches of 200, and TTA takes about 2.3× as long as CDIM.
+With only 16 labeled images per class, we attach a training-free DINOv2 prototype head to CLIP + CDIM test-time adaptation and also adapt DINOv2's LayerNorm during TTA. On CIFAR-10-C (severity 5, 15 corruptions) this beats a model trained on all 50k labels by +5.16%p, works with 7 different TTA methods, and scales to CIFAR-100-C (+9.45%p) without retuning. Limitations: we evaluate only on the synthetic corruptions of CIFAR-10-C and CIFAR-100-C with class-balanced batches of 200, and TTA takes about 2.3× as long as CDIM.
 
 ![model](figures/fig6_model_ours.png)
 
